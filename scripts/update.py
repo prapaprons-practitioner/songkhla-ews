@@ -11,6 +11,7 @@ from datetime import timedelta
 
 import flood_reports as FR
 import tracker as TR
+import outlook as OL
 from common import (ICT, TambonIndex, find_records, fnum, http_get, iso, load_json, norm_code,
                     norm_name, now_utc, parse_iso, parse_local, save_json, summary, th)
 
@@ -1185,6 +1186,14 @@ def main():
             save_json(os.path.join(out, "tracker.json"), tr)
     except Exception as e:  # noqa: BLE001
         print(f"::warning::ตัวติดตามรายวัน: {e}")
+    try:  # 7–14 day outlook, refreshed every few hours: never let it break the main update
+        ol, ol_log = OL.update(ctx, admin, load_json(os.path.join(args.prev, "outlook.json"), None),
+                               load_json(os.path.join(args.prev, "outlook_log.json"), {}))
+        if ol:
+            save_json(os.path.join(out, "outlook.json"), ol)
+            save_json(os.path.join(out, "outlook_log.json"), ol_log)
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning::แนวโน้มฝน 7–14 วัน: {e}")
 
     # run summary
     cnt = [0, 0, 0, 0, 0]
