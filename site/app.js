@@ -357,6 +357,7 @@ function renderArea() {
     html += hero(`อ.${a.a}`, `จ.${a.p}`, L0?.amphoes?.[a.ac]?.lv, n);
     html += stormCard((x) => x.ac === a.ac);
     if (S.tracker && ["TH9011", "TH9012", "TH9010"].includes(a.ac)) html += trackerCard();
+    html += outlookCard(a.ac);
     html += rainCard(a.ac);
     html += childList(Object.values(S.props).filter((p) => p.ac === a.ac).map((p) => ({ key: p.tc, attr: "tc", name: "ต." + p.t, lv: lvOf(p.tc), meta: (L0?.tambons?.[p.tc]?.reasons?.[0]?.text || "ไม่พบปัจจัยเสี่ยง").slice(0, 90) })));
   } else if (S.sel.pc) {
@@ -372,6 +373,7 @@ function renderArea() {
     const n = tamCounts(() => true);
     html += stormCard(() => true).replace('<div class="card storm">', '<div class="card storm" id="storm-top">');
     html += trackerCard();
+    html += outlookCard();
     html += hero(L0?.area_name || "ทุกจังหวัด", `${Object.keys(S.props).length} ตำบล · ${S.admin.amphoes.length} อำเภอ`, Math.max(...Object.values(L0?.provinces || {}).map((p) => p.lv ?? 0), 0), n);
     if (safeUrl(S.freports?.form_url)) html += `<a class="reportbtn" href="${esc(S.freports.form_url)}" target="_blank" rel="noopener">แจ้งเหตุน้ำท่วมที่เห็นจริง</a><p class="note">ช่วยให้ตรวจได้ว่าระบบเตือนทันหรือไม่ · ไม่ต้องใส่ชื่อหรือเบอร์โทร</p>`;
     html += childList(S.admin.provinces.map((p) => {
@@ -481,6 +483,49 @@ function trackerCard() {
     <tr>${areas.map((a) => `<th>${esc(A[a])}</th>`).join("")}${areas.map((a, i) => `<th${i === 0 ? ' class="sep"' : ""}>${esc(A[a])}</th>`).join("")}${codes.map((c, i) => `<th${i === 0 ? ' class="sep"' : ""}>${esc(c)}</th>`).join("")}</tr>${dayRows}</table>
     <p class="note">สถานการณ์ ก. ฝน ≥ ${fmt(th.heavy_mm_h)} มม./ชม. หรือฝนหนักในเมือง · ข. X.174 ห่างตลิ่ง ≤ ${fmt(th.near_bank_m)} ม. หรือฝน 24 ชม. ≥ ${fmt(th.rain24_b)} มม. · ค. สะเดา/X.173A/X.44 ห่างตลิ่ง ≤ ${fmt(th.near_bank_m)} ม. · เกณฑ์ตั้งจากการวิเคราะห์ พ.ย. 2568 เป็นค่าเบื้องต้น ใช้ดูทิศทาง ไม่ใช่ประกาศเตือนภัย ให้ติดตามประกาศจังหวัดและ ปภ. 1784
     · พยากรณ์ของแต่ละวันล็อกตอน 07:00 น. ของวันนั้น · ฝนจริง = สถานีที่ฝนมากที่สุดในพื้นที่ ช่วง 07:00–07:00 น. ไม่นับสถานีที่ยังไม่มีสถานีข้างเคียงยืนยัน · ×N = ฝนจริงมากกว่าพยากรณ์ N เท่า · ฝั่งเขาคอหงส์ใช้พยากรณ์ที่จุดกึ่งกลาง อ.นาหม่อม และสถานีวัดฝนในรัศมี 6 กม. จากเขาคอหงส์</p></div>`;
+}
+
+/* 7–14 day rain outlook (experimental): 3 single models + ensemble chance. An advance tier, separate from tambon alert levels */
+const OLS = {
+  high: ["เฝ้าระวังล่วงหน้า: โอกาสสูง", "#d7263d", "#fff"],
+  watch: ["เฝ้าดู: มีโอกาสฝนหนัก", "#f08c2e", "#fff"],
+  low: ["ยังไม่เห็นสัญญาณฝนหนัก", "var(--lv0)", "#123"],
+  na: ["ไม่มีข้อมูลพยากรณ์แบบกลุ่มรอบนี้", "var(--surface-2)", "var(--ink-2)"],
+};
+const MNAME = { ecmwf_ifs025: "ECMWF", gfs_seamless: "GFS", icon_seamless: "ICON" };
+function outlookCard(only) {
+  const O = S.outlook;
+  if (!O || !O.areas) return "";
+  const keys = Object.keys(O.areas).filter((k) => !only || O.areas[k].amphoe === only);
+  if (!keys.length) return "";
+  const th = O.thresholds || {};
+  const pc = (v) => (v == null ? "–" : `${Math.round(v * 100)}%`);
+  const chip = (s) => `<span class="scn" style="background:${OLS[s][1]};color:${OLS[s][2]}">${OLS[s][0]}</span>`;
+  const worst = keys.map((k) => O.areas[k]).sort((a, b) => (b.signal_p || 0) - (a.signal_p || 0))[0];
+  const banner = keys.map((k) => {
+    const a = O.areas[k];
+    return `<li>${chip(a.signal)} <b>${esc(a.name)}</b> ${a.signal === "na" ? "" : a.signal !== "low" ? `ราว ${thDate(a.signal_date)} · ${pc(a.signal_p)} ของชุดพยากรณ์` : `<span class="note">โอกาสสูงสุด ${pc(a.signal_p)}</span>`}</li>`;
+  }).join("");
+  const tables = keys.map((k) => {
+    const a = O.areas[k];
+    const today = new Date(Date.now() - 7 * 3.6e6).toLocaleDateString("sv-SE", { timeZone: "Asia/Bangkok" });  // rain day 07–07
+    const rows = (a.rows || []).filter((r) => r.date >= today).slice(0, 15).map((r) => {
+      const far = r.lead > 7;
+      const hot = (r.p_day || 0) >= th.watch_prob || (r.p_3day || 0) >= th.watch_prob;
+      return `<tr class="${far ? "far" : ""}${hot ? " hot" : ""}"><td>${thDate(r.date)}${r.date === today ? ' <span class="note">วันนี้</span>' : ""}</td>
+        ${O.models.map((m) => `<td class="n">${fmt(r.det?.[m])}</td>`).join("")}
+        <td class="n sep">${r.ens_med == null ? "–" : `${fmt(r.ens_med)} <span class="note">[${fmt(r.ens_p10)}–${fmt(r.ens_p90)}]</span>`}</td>
+        <td class="n">${pc(r.p_day)}</td><td class="n">${pc(r.p_3day)}</td></tr>`;
+    }).join("");
+    return `<p><b>${esc(a.name)}</b> <span class="note">(พยากรณ์แบบกลุ่ม ${a.ens_members} ชุด)</span></p>
+      <table class="t trk ol"><tr><th rowspan="2">วัน</th><th colspan="${O.models.length}">แบบจำลองเดี่ยว (มม.)</th><th colspan="3" class="sep">พยากรณ์แบบกลุ่ม</th></tr>
+      <tr>${O.models.map((m) => `<th>${MNAME[m] || esc(m)}</th>`).join("")}<th class="sep">ค่ากลาง [ช่วง 10–90%]</th><th>วันเดียว ≥${fmt(th.day_mm)}</th><th>3 วัน ≥${fmt(th.three_day_mm)}</th></tr>${rows}</table>`;
+  }).join("");
+  return `<div class="card outlook" id="outlook"><h3>แนวโน้มฝน 7–14 วัน <span class="tag-exp">ทดลอง</span></h3>
+    <ul class="sig">${banner}</ul>
+    ${worst && ["watch", "high"].includes(worst.signal) ? `<p class="note">สัญญาณนี้ใช้เตรียมตัวล่วงหน้า เช่น ตรวจทางระบายน้ำ เตรียมจุดจอดรถที่สูง และติดตามพยากรณ์ทุกวัน ยังไม่ใช่ประกาศเตือนภัย เมื่อเหลือ 1–3 วัน ระดับเตือนภัยรายตำบลจะคำนวณจากพยากรณ์ช่วงสั้นและข้อมูลจริงตามเดิม</p>` : ""}
+    ${tables}
+    <p class="note">ตัวเลขเป็นฝนรายวัน 07:00–07:00 น. ที่จุดกึ่งกลางอำเภอ · ICON พยากรณ์ได้ราว 7 วัน GFS 16 วัน ECMWF 15 วัน · พยากรณ์แบบกลุ่มคือการรันแบบจำลองซ้ำหลายสิบครั้งด้วยสภาพตั้งต้นต่างกันเล็กน้อย "%" คือสัดส่วนของชุดที่เห็นฝนถึงเกณฑ์ · แถวสีจาง = เกิน 7 วัน ความแม่นต่ำ ดูได้แค่ทิศทาง · ปี 2568 แบบจำลองพยากรณ์ฝนต่ำกว่าจริง 4–7 เท่า ฝนจริงอาจมากกว่าตัวเลขนี้มาก · เกณฑ์: เฝ้าดู เมื่อ ≥ ${pc(th.watch_prob)} ของชุด สูง เมื่อ ≥ ${pc(th.high_prob)} · ดึงข้อมูลทุก 6 ชม. ล่าสุด ${timeTH(O.fetched_at)} · ยังไม่ส่งแจ้งเตือน ระบบเก็บสัญญาณทุกวันไว้ตรวจย้อนหลังว่าแม่นแค่ไหน</p></div>`;
 }
 
 function stormScoreCard() {
@@ -963,6 +1008,7 @@ function renderAll() {
 async function refresh() {
   const [latest, alerts, fr] = await Promise.all([getJSON("data/latest.json", true), getJSON("data/alerts_log.json", true), getJSON("data/flood_reports.json", true)]);
   S.tracker = await getJSON("data/tracker.json", true);
+  S.outlook = await getJSON("data/outlook.json", true);
   if (latest) S.latest = latest;
   if (alerts) S.alerts = alerts;
   if (fr) S.freports = fr;
