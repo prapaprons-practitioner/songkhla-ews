@@ -34,6 +34,7 @@ jobs:
         continue-on-error: true
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_TOPIC_OUTLOOK: ${{ secrets.NTFY_TOPIC_OUTLOOK }}
           PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: python3 scripts/update.py --config config.json --static site/data/static --prev prev/data --out out/data
 
