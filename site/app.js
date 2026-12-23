@@ -487,45 +487,81 @@ function trackerCard() {
 
 /* 7–14 day rain outlook (experimental): 3 single models + ensemble chance. An advance tier, separate from tambon alert levels */
 const OLS = {
-  high: ["เฝ้าระวังล่วงหน้า: โอกาสสูง", "#d7263d", "#fff"],
-  watch: ["เฝ้าดู: มีโอกาสฝนหนัก", "#f08c2e", "#fff"],
-  low: ["ยังไม่เห็นสัญญาณฝนหนัก", "var(--lv0)", "#123"],
+  high: ["โอกาสสูง", "#d7263d", "#fff"],
+  watch: ["มีโอกาส", "#f08c2e", "#fff"],
+  low: ["ยังไม่เห็นสัญญาณ", "var(--lv0)", "#123"],
   na: ["ไม่มีข้อมูลพยากรณ์แบบกลุ่มรอบนี้", "var(--surface-2)", "var(--ink-2)"],
 };
+const OLT = {
+  2: ["เตรียมพร้อม", "#d7263d", "#fff"],
+  1: ["เฝ้าดู", "#f08c2e", "#fff"],
+  0: ["ยังไม่ต้องกังวล", "var(--lv0)", "#123"],
+};
 const MNAME = { ecmwf_ifs025: "ECMWF", gfs_seamless: "GFS", icon_seamless: "ICON" };
+function readyBar(v) {
+  if (v == null) return '<span class="note">–</span>';
+  const col = v >= 66 ? "var(--lv0)" : v >= 33 ? "#f2c14e" : "#d7263d";
+  return `<span class="rbar"><i style="width:${v}%;background:${col}"></i></span> <b>${v}</b><span class="note">/100</span>`;
+}
 function outlookCard(only) {
   const O = S.outlook;
   if (!O || !O.areas) return "";
   const keys = Object.keys(O.areas).filter((k) => !only || O.areas[k].amphoe === only);
   if (!keys.length) return "";
   const th = O.thresholds || {};
+  const RD = O.readiness?.areas || {};
   const pc = (v) => (v == null ? "–" : `${Math.round(v * 100)}%`);
-  const chip = (s) => `<span class="scn" style="background:${OLS[s][1]};color:${OLS[s][2]}">${OLS[s][0]}</span>`;
-  const worst = keys.map((k) => O.areas[k]).sort((a, b) => (b.signal_p || 0) - (a.signal_p || 0))[0];
-  const banner = keys.map((k) => {
-    const a = O.areas[k];
-    return `<li>${chip(a.signal)} <b>${esc(a.name)}</b> ${a.signal === "na" ? "" : a.signal !== "low" ? `ราว ${thDate(a.signal_date)} · ${pc(a.signal_p)} ของชุดพยากรณ์` : `<span class="note">โอกาสสูงสุด ${pc(a.signal_p)}</span>`}</li>`;
+  const chip = (t) => `<span class="scn" style="background:${t[1]};color:${t[2]}">${t[0]}</span>`;
+  const today = new Date(Date.now() - 7 * 3.6e6).toLocaleDateString("sv-SE", { timeZone: "Asia/Bangkok" });  // rain day 07–07
+  const relTxt = (r) => (r.rel < 0 ? `ต่ำกว่าตลิ่ง ${fmt(-r.rel)} ม.` : `<b style="color:#d7263d">ล้นตลิ่ง ${fmt(r.rel)} ม.</b>`);
+  // summary: one row per area, the three result sets side by side
+  const sumRows = keys.map((k) => {
+    const a = O.areas[k], rd = RD[k] || {};
+    const tier = a.tier ?? 0;
+    const ga = a.signal === "na" ? chip(OLS.na) : `${chip(OLS[a.signal])} <span class="note">${a.signal !== "low" ? `ราว ${thDate(a.signal_date)} · ` : "สูงสุด "}${pc(a.signal_p)}</span>`;
+    const gc = a.risk_peak == null ? '<span class="note">–</span>'
+      : `${chip(OLT[tier] || OLT[0])} <b>${pc(a.risk_peak)}</b> <span class="note">ช่วง ${thDate(a.risk_date)}${(a.families || []).length ? ` · แบบจำลองที่เห็นฝนหนัก: ${a.families.join(", ")}` : ""}${a.tier_cand > tier ? " · รอยืนยันรอบถัดไป" : ""}${a.peak_shifts_2d ? ` · วันเลื่อน ${a.peak_shifts_2d} ครั้งใน 2 วัน` : ""}</span>`;
+    return `<tr><td><b>${esc(a.name)}</b></td><td>${ga}</td><td>${readyBar(rd.index)}<br><span class="note">รับฝน 3 วันได้ ~${fmt(rd.thr3 ?? a.thr3)} มม.</span></td><td>${gc}</td></tr>`;
   }).join("");
+  // what goes into readiness
+  const readyRows = keys.map((k) => {
+    const rd = RD[k];
+    if (!rd) return "";
+    const riv = (rd.rivers || []).map((r) => `${esc(r.code)} ${esc(r.name)} ${relTxt(r)}`).join("<br>") || '<span class="note">ไม่มีข้อมูลสด</span>';
+    return `<tr><td>${esc(rd.name)}</td><td class="n">${rd.soil == null ? "–" : rd.soil.toFixed(2)} <span class="note">(${rd.parts?.soil ?? "–"})</span></td>
+      <td>${riv} <span class="note">(${rd.parts?.river ?? "–"})</span></td><td class="n">${fmt(rd.rain7)} มม. <span class="note">(${rd.parts?.rain7 ?? "–"})</span></td></tr>`;
+  }).join("");
+  const P = O.readiness?.params || {};
   const tables = keys.map((k) => {
     const a = O.areas[k];
-    const today = new Date(Date.now() - 7 * 3.6e6).toLocaleDateString("sv-SE", { timeZone: "Asia/Bangkok" });  // rain day 07–07
     const rows = (a.rows || []).filter((r) => r.date >= today).slice(0, 15).map((r) => {
       const far = r.lead > 7;
-      const hot = (r.p_day || 0) >= th.watch_prob || (r.p_3day || 0) >= th.watch_prob;
+      const hot = (r.risk || 0) >= th.watch_prob;
+      const fam = Object.entries(r.risk_fam || {}).map(([f, v]) => `${f} ${pc(v)}`).join(" · ");
       return `<tr class="${far ? "far" : ""}${hot ? " hot" : ""}"><td>${thDate(r.date)}${r.date === today ? ' <span class="note">วันนี้</span>' : ""}</td>
         ${O.models.map((m) => `<td class="n">${fmt(r.det?.[m])}</td>`).join("")}
         <td class="n sep">${r.ens_med == null ? "–" : `${fmt(r.ens_med)} <span class="note">[${fmt(r.ens_p10)}–${fmt(r.ens_p90)}]</span>`}</td>
-        <td class="n">${pc(r.p_day)}</td><td class="n">${pc(r.p_3day)}</td></tr>`;
+        <td class="n">${pc(r.p_3day)}</td>
+        <td class="n sep"><b>${pc(r.risk)}</b>${fam ? `<br><span class="note">${fam}</span>` : ""}${r.thr_eff ? `<br><span class="note">เกณฑ์ ~${fmt(r.thr_eff)} มม.</span>` : ""}</td></tr>`;
     }).join("");
-    return `<p><b>${esc(a.name)}</b> <span class="note">(พยากรณ์แบบกลุ่ม ${a.ens_members} ชุด)</span></p>
-      <table class="t trk ol"><tr><th rowspan="2">วัน</th><th colspan="${O.models.length}">แบบจำลองเดี่ยว (มม.)</th><th colspan="3" class="sep">พยากรณ์แบบกลุ่ม</th></tr>
-      <tr>${O.models.map((m) => `<th>${MNAME[m] || esc(m)}</th>`).join("")}<th class="sep">ค่ากลาง [ช่วง 10–90%]</th><th>วันเดียว ≥${fmt(th.day_mm)}</th><th>3 วัน ≥${fmt(th.three_day_mm)}</th></tr>${rows}</table>`;
+    const H = (O.history?.[k] || []).slice(-8).reverse().map((h) =>
+      `<li>${timeTH(h.t)}: ${h.peak ? `ช่วง ${thDate(h.peak)} ${pc(h.risk)}` : "–"}${(h.fams || []).length ? ` · ${h.fams.join(", ")}` : ""}${h.det3?.gfs_seamless != null ? ` · GFS ${fmt(h.det3.gfs_seamless)} มม.` : ""}${h.det3?.ecmwf_ifs025 != null ? ` · ECMWF ${fmt(h.det3.ecmwf_ifs025)} มม.` : ""}${h.tier ? ` · <b>${OLT[h.tier][0]}</b>` : ""}</li>`).join("");
+    return `<details><summary><b>${esc(a.name)}</b> รายวัน <span class="note">(พยากรณ์แบบกลุ่ม ${a.ens_members} ชุด)</span></summary>
+      <table class="t trk ol"><tr><th rowspan="2">วัน</th><th colspan="${O.models.length}">แบบจำลองเดี่ยว (มม.)</th><th colspan="2" class="sep">พยากรณ์แบบกลุ่ม</th><th rowspan="2" class="sep">ความเสี่ยงรวม<br><span class="note">ฝน 3 วันเกินที่รับไหว</span></th></tr>
+      <tr>${O.models.map((m) => `<th>${MNAME[m] || esc(m)}</th>`).join("")}<th class="sep">ค่ากลาง [10–90%]</th><th>3 วัน ≥${fmt(th.three_day_mm)}</th></tr>${rows}</table>
+      ${H ? `<p class="note">ประวัติสัญญาณ (แต่ละรอบที่ดึงข้อมูล ล่าสุดอยู่บน): ช่วงที่เสี่ยงที่สุด ฝน 3 วันของแต่ละแบบจำลอง</p><ul class="olh">${H}</ul>` : ""}</details>`;
   }).join("");
+  const anyTier = keys.some((k) => (O.areas[k].tier || 0) > 0);
+  const al = O.alerts;
   return `<div class="card outlook" id="outlook"><h3>แนวโน้มฝน 7–14 วัน <span class="tag-exp">ทดลอง</span></h3>
-    <ul class="sig">${banner}</ul>
-    ${worst && ["watch", "high"].includes(worst.signal) ? `<p class="note">สัญญาณนี้ใช้เตรียมตัวล่วงหน้า เช่น ตรวจทางระบายน้ำ เตรียมจุดจอดรถที่สูง และติดตามพยากรณ์ทุกวัน ยังไม่ใช่ประกาศเตือนภัย เมื่อเหลือ 1–3 วัน ระดับเตือนภัยรายตำบลจะคำนวณจากพยากรณ์ช่วงสั้นและข้อมูลจริงตามเดิม</p>` : ""}
+    <table class="t olsum"><tr><th></th><th>ก. โอกาสฝนหนัก<br><span class="note">ฝน 3 วัน ≥${fmt(th.three_day_mm)} หรือวันเดียว ≥${fmt(th.day_mm)} มม.</span></th><th>ข. ความพร้อมรับน้ำ<br><span class="note">ดิน คลอง/แม่น้ำ ฝน 7 วัน</span></th><th>ค. ความเสี่ยงรวม<br><span class="note">ฝนเกินที่พื้นที่รับไหว (อีก ≥4 วัน)</span></th></tr>${sumRows}</table>
+    ${anyTier ? `<p class="note"><b>สัญญาณล่วงหน้า</b> ใช้เตรียมตัว เช่น ลอกทางระบายน้ำ เตรียมที่จอดรถที่สูง ของจำเป็น และติดตามทุกวัน ยังไม่ใช่ประกาศเตือนภัย เมื่อเหลือไม่ถึง 4 วัน ให้ดูระดับเตือนภัยรายตำบลในแอป</p>` : ""}
+    <details><summary>ความพร้อมรับน้ำมาจากอะไร</summary>
+      <table class="t trk"><tr><th>พื้นที่</th><th>ความชื้นดิน</th><th>คลอง/แม่น้ำ (จุดที่ใกล้ตลิ่งที่สุดเป็นตัวกำหนด)</th><th>ฝน 7 วัน</th></tr>${readyRows}</table>
+      <p class="note">ตัวเลขในวงเล็บคือคะแนน 0–100 (100 = รับน้ำได้มาก) · ดิน ${P.soil_dry} = แห้ง ${P.soil_wet} = อิ่มน้ำ · ฝน 7 วันเต็มที่ ${fmt(P.rain7_full)} มม. · น้ำหนัก ดิน ${P.weights?.soil} คลอง ${P.weights?.river} ฝน ${P.weights?.rain7} · ดัชนี 100 รับฝน 3 วันได้ ~${fmt(P.thr3_dry)} มม. ดัชนี 0 ~${fmt(P.thr3_wet)} มม. · ฝนที่ตกก่อนช่วงนั้นในพยากรณ์เดียวกันจะลดเกณฑ์ลง · ค่าเริ่มต้น ยังต้องปรับจากเหตุการณ์จริง · อัปเดต ${timeTH(O.readiness?.at)}</p>
+    </details>
     ${tables}
-    <p class="note">ตัวเลขเป็นฝนรายวัน 07:00–07:00 น. ที่จุดกึ่งกลางอำเภอ · ICON พยากรณ์ได้ราว 7 วัน GFS 16 วัน ECMWF 15 วัน · พยากรณ์แบบกลุ่มคือการรันแบบจำลองซ้ำหลายสิบครั้งด้วยสภาพตั้งต้นต่างกันเล็กน้อย "%" คือสัดส่วนของชุดที่เห็นฝนถึงเกณฑ์ · แถวสีจาง = เกิน 7 วัน ความแม่นต่ำ ดูได้แค่ทิศทาง · ปี 2568 แบบจำลองพยากรณ์ฝนต่ำกว่าจริง 4–7 เท่า ฝนจริงอาจมากกว่าตัวเลขนี้มาก · เกณฑ์: เฝ้าดู เมื่อ ≥ ${pc(th.watch_prob)} ของชุด สูง เมื่อ ≥ ${pc(th.high_prob)} · ดึงข้อมูลทุก 6 ชม. ล่าสุด ${timeTH(O.fetched_at)} · ยังไม่ส่งแจ้งเตือน ระบบเก็บสัญญาณทุกวันไว้ตรวจย้อนหลังว่าแม่นแค่ไหน</p></div>`;
+    <p class="note">ขั้น <b>เฝ้าดู</b>: ความเสี่ยงรวม ≥ ${pc(th.watch_prob)} อีก ≥ 4 วัน · <b>เตรียมพร้อม</b>: ≥ ${pc(th.high_prob)} อีก 4–7 วัน · ทั้งสองขั้นต้องมีแบบจำลองอย่างน้อย 2 ค่ายเห็นตรงกัน และเห็นติดกัน 2 รอบโดยวันไม่เลื่อนเกิน 1 วัน · ฝนรายวัน 07:00–07:00 น. ที่จุดกึ่งกลางอำเภอ · แถวสีจาง = เกิน 7 วัน · ปี 2568 แบบจำลองพยากรณ์ฝนต่ำกว่าจริง 4–7 เท่า · ดึงข้อมูลทุก 6 ชม. ล่าสุด ${timeTH(O.fetched_at)}${al ? ` · แจ้งเตือนรอบล่าสุด: ${esc(al.sent)}` : ""}</p></div>`;
 }
 
 function stormScoreCard() {

@@ -193,3 +193,11 @@ table.t tr.click:hover { background: var(--surface-2); }
 .t.trk.ol{min-width:520px}
 .t.trk.ol tr.far td{opacity:.6}
 .t.trk.ol tr.hot td{background:#fdecd9}
+
+.t.olsum{width:100%;font-size:13px}
+.t.olsum td{vertical-align:top}
+.rbar{display:inline-block;width:70px;height:8px;background:var(--surface-2);border-radius:4px;overflow:hidden;vertical-align:middle}
+.rbar i{display:block;height:100%}
+.card.outlook details{margin:8px 0}
+.card.outlook summary{cursor:pointer}
+.olh{font-size:12px;margin:4px 0;padding-left:18px}
