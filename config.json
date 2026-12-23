@@ -134,11 +134,20 @@
     "enabled": true, "every_hours": 6, "days": 16, "ensemble_days": 15,
     "areas": {
       "hatyai": {"name": "อ.หาดใหญ่", "amphoe": "TH9011"},
-      "khohong": {"name": "ฝั่งเขาคอหงส์ (อ.นาหม่อม)", "amphoe": "TH9012"},
+      "khohong": {"name": "ฝั่งเขาคอหงส์ (อ.นาหม่อม)", "amphoe": "TH9012", "center": [6.975, 100.53], "radius_km": 6},
       "sadao": {"name": "ต้นน้ำ อ.สะเดา", "amphoe": "TH9010"}
     },
     "ensemble_models": ["ecmwf_ifs025", "gfs025"],
     "thresholds": {"day_mm": 50, "three_day_mm": 100, "watch_prob": 0.2, "high_prob": 0.5},
+    "short_range_days": 4, "min_families": 2, "jump": 0.2, "keep_runs_days": 20,
+    "readiness": {
+      "stations": {"hatyai": ["X.44", "X.173A", "SLA003"], "khohong": ["X.174"], "sadao": ["SLA003"]},
+      "comfort_m": {"default": 3.0, "X.174": 2.0},
+      "soil_dry": 0.20, "soil_wet": 0.45, "rain7_full": 200,
+      "weights": {"soil": 0.35, "river": 0.45, "rain7": 0.20},
+      "thr3_dry": 250, "thr3_wet": 80, "thr3_floor": 60, "prior_factor": 0.5,
+      "_note": "ความพร้อมรับน้ำ 0–100 → ฝน 3 วันที่รับไหว (ดัชนี 100 = thr3_dry มม., 0 = thr3_wet มม.) · ฝนที่ตกก่อนช่วงนั้นในชุดพยากรณ์เดียวกันหักออก prior_factor เท่า แต่ไม่ต่ำกว่า thr3_floor · ค่าเริ่มต้น ยังต้องปรับจากเหตุการณ์จริง"
+    },
     "_note": "แนวโน้มฝน 7–14 วัน (ทดลอง) · สัญญาณล่วงหน้า: เฝ้าดู เมื่อพยากรณ์แบบกลุ่มอย่างน้อย watch_prob ของชุด เห็นฝนวันเดียว ≥ day_mm หรือฝน 3 วัน ≥ three_day_mm · สูง เมื่อถึง high_prob · ยังไม่ส่งแจ้งเตือนจนกว่าจะตรวจย้อนหลังว่าแม่นพอ"
   },
 
