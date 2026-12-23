@@ -12,6 +12,7 @@ from datetime import timedelta
 import flood_reports as FR
 import tracker as TR
 import outlook as OL
+import readiness as RD
 from common import (ICT, TambonIndex, find_records, fnum, http_get, iso, load_json, norm_code,
                     norm_name, now_utc, parse_iso, parse_local, save_json, summary, th)
 
@@ -1187,11 +1188,23 @@ def main():
     except Exception as e:  # noqa: BLE001
         print(f"::warning::ตัวติดตามรายวัน: {e}")
     try:  # 7–14 day outlook, refreshed every few hours: never let it break the main update
-        ol, ol_log = OL.update(ctx, admin, load_json(os.path.join(args.prev, "outlook.json"), None),
-                               load_json(os.path.join(args.prev, "outlook_log.json"), {}))
+        ready = None
+        try:  # how much rain the area can still take: soil, rivers/canals vs bank, past 7 days of rain
+            ready = RD.compute(cfg, fc, stations or [], gauges or [], os.path.join(out, "rain_log"), tam_props, ctx.now)
+        except Exception as e:  # noqa: BLE001
+            print(f"::warning::ความพร้อมรับน้ำ: {e}")
+        ol, ol_log, ol_runs, ol_state = OL.update(
+            ctx, admin, load_json(os.path.join(args.prev, "outlook.json"), None),
+            load_json(os.path.join(args.prev, "outlook_log.json"), {}), ready,
+            load_json(os.path.join(args.prev, "outlook_runs.json"), []),
+            load_json(os.path.join(args.prev, "outlook_alert_state.json"), {}))
         if ol:
             save_json(os.path.join(out, "outlook.json"), ol)
             save_json(os.path.join(out, "outlook_log.json"), ol_log)
+            save_json(os.path.join(out, "outlook_runs.json"), ol_runs or [])
+            save_json(os.path.join(out, "outlook_alert_state.json"), ol_state or {})
+            if ol.get("alerts", {}).get("messages") and ol["alerts"].get("at") == iso(ctx.now):
+                print(f"แนวโน้มฝน: {ol['alerts']['sent']}")
     except Exception as e:  # noqa: BLE001
         print(f"::warning::แนวโน้มฝน 7–14 วัน: {e}")
 
